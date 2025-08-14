@@ -21,38 +21,22 @@ package hu.blackbelt.judo.tatami.util;
  */
 
 import com.google.common.collect.ImmutableMap;
-import com.google.common.collect.Lists;
-import com.google.common.collect.Maps;
-import hu.blackbelt.epsilon.runtime.execution.EmfUtils;
 import hu.blackbelt.epsilon.runtime.execution.contexts.EtlExecutionContext;
 import hu.blackbelt.epsilon.runtime.execution.exceptions.ScriptExecutionException;
-import hu.blackbelt.judo.tatami.core.EMapWrapper;
+import hu.blackbelt.judo.tatami.core.TransformationTraceLoader;
 import lombok.extern.slf4j.Slf4j;
-import org.eclipse.emf.common.notify.Notifier;
-import org.eclipse.emf.common.util.ECollections;
-import org.eclipse.emf.common.util.EMap;
-import org.eclipse.emf.common.util.TreeIterator;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.*;
-import org.eclipse.emf.ecore.impl.EClassImpl;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.URIHandler;
-import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
-import org.eclipse.emf.ecore.util.EcoreUtil;
-import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
-import org.eclipse.epsilon.emc.emf.EmfUtil;
 import org.eclipse.epsilon.etl.EtlModule;
 import org.eclipse.epsilon.etl.trace.TransformationTrace;
 
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
-import static org.eclipse.emf.ecore.util.builder.EcoreBuilders.*;
 
 /**
  * This utility class helps to manage model transformation traces. By default Epsilon trace can be used, but to trace
@@ -114,13 +98,7 @@ import static org.eclipse.emf.ecore.util.builder.EcoreBuilders.*;
  * be used for resolve.
  */
 @Slf4j
-public class TransformationTraceUtil {
-
-    private static final String HTTP_WWW_BLACKBELT_HU_META_TRASFORMATION_TRACE = "http:///www.blackbelt.hu/meta/trasformation/trace/";
-    private static final String TRACE_CLASS = "Trace";
-    private static final String SOURCE_URI = "sourceUri";
-    private static final String TARRGET_URIS = "targetUri";
-    private static final String TRACE_SELECTOR = "trace:";
+public class TransformationTraceExtractor {
 
     /**
      * Resolves trace:Trace entries from trace model and source / target model. THe model contains one source
@@ -133,49 +111,7 @@ public class TransformationTraceUtil {
      */
     @SuppressWarnings("unchecked")
     public static Map<EObject, List<EObject>> resolveTransformationTraceAsEObjectMap(List<EObject> traceEntries, List<ResourceSet> resourcesToResolve) {
-
-        EMap<EObject, List<EObject>> ret = ECollections.asEMap(Maps.newHashMap());
-        //Map<String, EObject> cache = new HashMap<>();
-        Map<String, EObject> cache = new HashMap<>();
-
-        for (ResourceSet rs : resourcesToResolve) {
-            for (TreeIterator<Notifier> it = rs.getAllContents(); it.hasNext(); ) {
-                Notifier notifier = it.next();
-                if (notifier instanceof EObject) {
-                    EObject eObject = (EObject) notifier;
-                    cache.put(EcoreUtil.getURI(eObject).fragment(), eObject);
-                }
-            }
-        }
-
-        for (EObject tr : traceEntries) {
-            EClass traceClass = tr.eClass();
-            EAttribute srcUriAttribute = (EAttribute) traceClass.getEStructuralFeature(SOURCE_URI);
-            EAttribute targetUriAttributes = (EAttribute) traceClass.getEStructuralFeature(TARRGET_URIS);
-
-            EObject source = null;
-            URI sourceURI = URI.createURI((String) tr.eGet(srcUriAttribute, false));
-            if (cache.containsKey(sourceURI.fragment())) {
-                source = cache.get(sourceURI.fragment());
-            }
-            if (source == null) {
-                throw new RuntimeException("Source entry not found on the given resources: " + sourceURI);
-            }
-
-            List<EObject> targetList = ECollections.newBasicEList(); //Lists.newArrayList();
-            for (String t : (Collection<String>) tr.eGet(targetUriAttributes, false)) {
-                EObject target = null;
-                URI targetURI = URI.createURI(t);
-                target = cache.get(targetURI.fragment());
-                if (target == null) {
-                    throw new RuntimeException("Target entry not found on the given resources: " + t);
-                }
-
-                targetList.add(target);
-            }
-            ret.put(source, targetList);
-        }
-        return new EMapWrapper<>(ret);
+        return TransformationTraceLoader.resolveTransformationTraceAsEObjectMap(traceEntries, resourcesToResolve);
     }
 
 
@@ -228,34 +164,7 @@ public class TransformationTraceUtil {
      * @return trace:Trace {@link EObject} entries.
      */
     public static List<EObject> getTransformationTraceFromEtlExecutionContext(String nameSpace, Map<EObject, List<EObject>> traceEObjectMap) {
-        ResourceSet resourceSet = createTraceResourceSet(nameSpace);
-        EPackage tracePackage = resourceSet.getPackageRegistry().getEPackage(HTTP_WWW_BLACKBELT_HU_META_TRASFORMATION_TRACE + nameSpace);
-        EClassImpl traceClass = (EClassImpl) tracePackage.getEClassifier(TRACE_CLASS);
-        EAttribute srcUriAttribute = (EAttribute) traceClass.getEStructuralFeature(SOURCE_URI);
-        EAttribute targetUriAttributes = (EAttribute) traceClass.getEStructuralFeature(TARRGET_URIS);
-
-        List<EObject> traceEntries = ECollections.newBasicEList(); // Lists.newArrayList();
-        for (EObject source : traceEObjectMap.keySet()) {
-            EObject trace = tracePackage.getEFactoryInstance().create(traceClass);
-            trace.eSet(srcUriAttribute, EcoreUtil.getURI(source).toString());
-
-            List<String> targets = Lists.newArrayList();
-            for (Object t : traceEObjectMap.get(source)) {
-                if (t instanceof EObject) {
-                    EObject eo = (EObject) t;
-                    if (eo.eResource() != null) {
-                        targets.add(EcoreUtil.getURI((EObject) t).toString());
-                    } else {
-                        log.warn("Target hasn't got resource: " + t.toString());
-                    }
-                } else {
-                    log.warn("Target is not EObject: " + t.toString());
-                }
-            }
-            trace.eSet(targetUriAttributes, targets);
-            traceEntries.add(trace);
-        }
-        return traceEntries;
+        return TransformationTraceLoader.getTransformationTraceFromTraceMap(nameSpace, traceEObjectMap);
     }
 
     /**
@@ -264,7 +173,7 @@ public class TransformationTraceUtil {
      * @return the {@link ResourceSet} which can handle pseudo trace model
      */
     public static ResourceSet createTraceResourceSet(String nameSpace) {
-        return createTraceResourceSet(nameSpace, null);
+        return TransformationTraceLoader.createTraceResourceSet(nameSpace, null);
     }
 
     /**
@@ -275,40 +184,7 @@ public class TransformationTraceUtil {
      */
     @SuppressWarnings("WeakerAccess")
     public static ResourceSet createTraceResourceSet(String nameSpace, URIHandler uriHandler) {
-        final EcorePackage ecore = EcorePackage.eINSTANCE;
-
-        final EClass trace = newEClassBuilder()
-                .withName(TRACE_CLASS)
-                .withEStructuralFeatures(
-                        newEAttributeBuilder()
-                                .withName(SOURCE_URI)
-                                .withEType(ecore.getEString()).build())
-                .withEStructuralFeatures(
-                        newEAttributeBuilder()
-                                .withName(TARRGET_URIS)
-                                .withUpperBound(ETypedElement.UNBOUNDED_MULTIPLICITY)
-                                .withEType(ecore.getEString()).build())
-                .build();
-
-        final EPackage ePackage = newEPackageBuilder()
-                .withName("trace")
-                .withNsPrefix("trace")
-                .withNsURI(HTTP_WWW_BLACKBELT_HU_META_TRASFORMATION_TRACE + nameSpace)
-                .withEClassifiers(trace)
-                .build();
-
-
-        final ResourceSet resourceSet = new ResourceSetImpl();
-        if (uriHandler != null) {
-            resourceSet.getURIConverter().getURIHandlers().add(0, uriHandler);
-        }
-        resourceSet.getResourceFactoryRegistry().getExtensionToFactoryMap().put("*", new EcoreResourceFactoryImpl());
-        final Resource resource = resourceSet.createResource(URI.createURI(TRACE_SELECTOR + nameSpace));
-        resource.getContents().add(ePackage);
-
-        // Register packages
-        resourceSet.getPackageRegistry().put(ePackage.getNsURI(), ePackage);
-        return resourceSet;
+        return TransformationTraceLoader.createTraceResourceSet(nameSpace, uriHandler);
     }
 
     /**
@@ -324,8 +200,7 @@ public class TransformationTraceUtil {
                                                                   String nameSpace,
                                                                   URI modelUri,
                                                                   URIHandler uriHandler) {
-        return createTraceModelResourceFromTraceList(
-                getTransformationTraceFromEtlExecutionContext(nameSpace, traceEObjectMap), nameSpace, modelUri, uriHandler);
+        return TransformationTraceLoader.createTraceModelResourceFromEObjectMap(traceEObjectMap, nameSpace, modelUri, uriHandler);
     }
 
     /**
@@ -342,9 +217,7 @@ public class TransformationTraceUtil {
                                                                  String nameSpace,
                                                                  URI modelUri,
                                                                  URIHandler uriHandler) {
-        Resource traceResource = createTraceModelResource(nameSpace, modelUri, uriHandler);
-        traceResource.getContents().addAll(trace);
-        return traceResource;
+        return TransformationTraceLoader.createTraceModelResourceFromTraceList(trace, nameSpace, modelUri, uriHandler);
     }
 
     /**
