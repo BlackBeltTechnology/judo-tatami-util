@@ -21,6 +21,17 @@ Key facts:
 
 - [src/main/java/hu/blackbelt/judo/tatami/util/TransformationTraceExtractor.java](src/main/java/hu/blackbelt/judo/tatami/util/TransformationTraceExtractor.java): Single public utility class — extracts, converts, and resolves ETL transformation traces
 
+## Depends on
+
+- [judo-tatami-core](../judo-tatami-core): runtime/judo-tatami-core
+- [epsilon-runtime](../../tools/epsilon-runtime): tools/epsilon-runtime
+
+## Used by
+
+- [judo-tatami](../judo-tatami): runtime/judo-tatami
+- [judo-tatami-base](../judo-tatami-base): runtime/judo-tatami-base
+- [judo-tatami-jsl](../judo-tatami-jsl): runtime/judo-tatami-jsl
+
 ## Optional
 
 - [pom.xml](pom.xml): Maven build configuration with dependencies, plugins, and profiles
