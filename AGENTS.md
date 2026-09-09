@@ -16,31 +16,60 @@ Use `@/openspec/AGENTS.md` to learn:
 Keep this managed block so 'openspec update' can refresh the instructions.
 
 <!-- OPENSPEC:END -->
-# Judo Tatami Util - Project Documentation
+# judo-tatami-util — module agent doctrine
 
-## Project Overview
+## Module purpose
 
+This module makes the *provenance* of a JUDO model-to-model transformation outlive the
+transformation itself. While an Epsilon ETL script runs, the engine knows which source
+element produced which target elements — but that knowledge lives inside a live
+`EtlModule`/`TransformationTrace` context and dies when the run ends. `judo-tatami-util`
+harvests it and freezes it into a self-describing EMF resource: a pseudo trace metamodel
+built at runtime (there is no `.ecore` on disk), whose `trace:Trace` entries record source
+and target element **URIs as plain strings**. Because the entries are URIs rather than
+object references, a trace survives serialization and can be re-resolved later against any
+`ResourceSet` that loads the same models — which is what lets JUDO tooling answer "which
+PSM element is this ASM class from?" long after the ETL run finished.
+
+Callers are the JUDO transformation pipeline and its OSGi consumers: after running an ETL
+step they call `getTraceEObjectMapFromEtlExecutionContext` / 
+`getTransformationTraceFromEtlExecutionContext` to pull the trace out of an
+`EtlExecutionContext`, `createTraceModelResource*` to persist it under a namespace URI, and
+`resolveTransformationTraceAsEObjectMap` to turn a loaded trace resource back into an
+`EObject → List<EObject>` map. The whole module is one `@Slf4j` static facade class,
+`TransformationTraceExtractor`; the trace-loading logic it fronts belongs to
+`judo-tatami-core`, and this bundle exists so the platform gets a single import-free OSGi
+entry point over it.
 
 **Repository:** BlackBeltTechnology/judo-tatami-util
 **License:** Eclipse Public License 2.0 (EPL-2.0)
 **Java Version:** 21
 **Build System:** Maven 3.9.4+ with Maven Wrapper (`./mvnw`)
+**Packaging:** `bundle` (Felix maven-bundle-plugin) — OSGi bundle, not a plain jar
+**Version:** `${revision}` property — currently `1.0.0-SNAPSHOT`
 
-1. Provides a facade for managing EMF model transformation traces produced by Epsilon ETL executions
-2. Extracts source-to-target EObject mappings from ETL execution contexts and converts them to URI-based pseudo trace models
-3. Wraps `TransformationTraceLoader` from judo-tatami-core with a simplified static API
-4. Packaged as an OSGi bundle for integration into the JUDO platform runtime
+## Reactor map
 
-## Code Instructions
+`pom.xml` declares **no `<modules>`** — there is nothing to descend into. This is a leaf,
+non-aggregator reactor producing exactly one artifact,
+`hu.blackbelt.judo.tatami:judo-tatami-util`, packaging `bundle`; `./mvnw` at the root builds
+the whole thing and there is no parent POM in this repository.
 
-1. First think through the problem, read the codebase for relevant files.
-2. Before you make any major changes, check in with me and I will verify the plan.
-3. Please every step of the way just give me a high level explanation of what changes you made.
-4. Make every task and code change you do as simple as possible. We want to avoid making any massive or complex changes. Every change should impact as little code as possible. Everything is about simplicity.
-5. Maintain a documentation file that describes how the architecture of the app works inside and out.
-6. Never speculate about code you have not opened. If the user references a specific file, you MUST read the file before answering. Make sure to investigate and read relevant files BEFORE answering questions about the codebase. Never make any claims about code before investigating unless you are certain of the correct answer - give grounded and hallucination-free answers.
-7. For implementation use TDD (Test-Driven Development): write or update tests first to define the expected behaviour, verify they fail, then write the minimal implementation to make them pass.
-8. Use DRY (Don't Repeat Yourself): extract reusable logic into separate classes, utilities, or components. If the same pattern appears in multiple places, refactor it into a shared helper.
+What the single POM contributes instead of submodules:
+
+- Compiles the one source tree `src/main/java/hu/blackbelt/judo/tatami/util`, then wraps it
+  with maven-bundle-plugin instructions `Export-Package: hu.blackbelt.judo.tatami.util.*` and
+  `Import-Package: ${osgi-default-import}, *`. The **wildcard export** is load-bearing: any
+  new class added to that package becomes public OSGi API the moment it compiles — there is
+  no hand-written manifest to gate it.
+- Pins the dependency set the facade signatures are made of: `judo-tatami-core`
+  (`TransformationTraceLoader`, the delegated trace implementation), `epsilon-runtime-execution`
+  (`EtlExecutionContext`, `ScriptExecutionException`), EMF (`org.eclipse.emf.ecore`,
+  `.common`, `.ecore.xmi`) and Guava (`ImmutableMap` for Epsilon module configuration).
+- Runs `lombok-maven-plugin` delombok before `maven-javadoc-plugin`, so published javadoc
+  documents Lombok-generated members (`@Slf4j`'s `log`) rather than the annotated original.
+  Removing `lombok-maven-plugin` breaks the javadoc build, not just the annotations.
+- Carries every deploy/release profile (see below) and the `${revision}` version scheme.
 
 ## Directory Structure
 
@@ -49,7 +78,8 @@ judo-tatami-util/
 ├── src/
 │   └── main/java/
 │       └── hu/blackbelt/judo/tatami/util/
-│           └── TransformationTraceExtractor.java   # Single public utility class
+│           ├── AGENTS.md                           # per-file records for this directory
+│           └── TransformationTraceExtractor.java   # the module's entire public surface
 ├── pom.xml                  # Maven build configuration (bundle packaging)
 ├── logback-test.xml         # Test logging configuration
 ├── .mvn/
@@ -65,43 +95,16 @@ judo-tatami-util/
 └── openspec/                # OpenSpec configuration
 ```
 
-## Core Modules
+## Code Instructions
 
-This is a **single-module** Maven project (no submodules).
-
-| Component | Type | Purpose |
-|-----------|------|---------|
-| `TransformationTraceExtractor` | Static utility class | Facade over `TransformationTraceLoader` — extracts, converts, and resolves ETL transformation traces |
-
-### Key Methods
-
-| Method | Purpose |
-|--------|---------|
-| `resolveTransformationTraceAsEObjectMap` | Resolves trace entries back to source/target EObject pairs using ResourceSets |
-| `getTransformationTraceFromEtlExecutionContext` | Extracts trace EObject list from an Epsilon ETL execution context |
-| `getTraceEObjectMapFromEtlExecutionContext` | Flattens ETL transformation trace into an EObject map |
-| `createTraceResourceSet` | Creates an EMF ResourceSet configured for pseudo trace models |
-| `createTraceModelResourceFromEObjectMap` | Converts an EObject map to a persisted trace model Resource |
-| `createTraceModelResourceFromTraceList` | Converts a trace entry list to a persisted trace model Resource |
-| `createTraceModelResource` | Creates an empty trace model Resource for manual population |
-
-## Technology Stack
-
-### Core Technologies
-- **Eclipse EMF** (EObject, Resource, ResourceSet, URI) — model representation and persistence
-- **Epsilon Runtime** v2.8.0 — ETL model-to-model transformation engine
-- **judo-tatami-core** v1.1.4 — core transformation trace loading (delegated to)
-- **Google Guava** v30.0-jre — `ImmutableMap` for Epsilon module configuration
-- **Project Lombok** v1.18.34 — `@Slf4j` logging annotation
-- **OSGi** v6.0.0 — bundle packaging for runtime deployment
-
-### Build & Quality
-- **Maven Compiler Plugin** v3.10.1 (Java 21 source/target)
-- **Maven Bundle Plugin** v5.1.8 (OSGi bundle packaging)
-- **JUnit Jupiter** v5.9.1 + **Mockito** v4.8.0 + **Hamcrest** v2.2
-- **JaCoCo** v0.8.12 (code coverage)
-- **SonarQube** v3.9.1.2184 (code quality — https://sonar.judo.technology)
-- **Maven Surefire** v3.5.1 (test execution)
+1. First think through the problem, read the codebase for relevant files.
+2. Before you make any major changes, check in with me and I will verify the plan.
+3. Please every step of the way just give me a high level explanation of what changes you made.
+4. Make every task and code change you do as simple as possible. We want to avoid making any massive or complex changes. Every change should impact as little code as possible. Everything is about simplicity.
+5. Maintain a documentation file that describes how the architecture of the app works inside and out.
+6. Never speculate about code you have not opened. If the user references a specific file, you MUST read the file before answering. Make sure to investigate and read relevant files BEFORE answering questions about the codebase. Never make any claims about code before investigating unless you are certain of the correct answer - give grounded and hallucination-free answers.
+7. For implementation use TDD (Test-Driven Development): write or update tests first to define the expected behaviour, verify they fail, then write the minimal implementation to make them pass.
+8. Use DRY (Don't Repeat Yourself): extract reusable logic into separate classes, utilities, or components. If the same pattern appears in multiple places, refactor it into a shared helper.
 
 ## Build Commands
 
@@ -139,17 +142,42 @@ This is a **single-module** Maven project (no submodules).
 | `generate-github-asciidoc-diagrams` | Generate HTML documentation with PlantUML diagrams |
 | `update-source-code-license` | Update EPL-2.0 license headers in source files |
 
-## Key Configuration Files
+## Build Inputs Outside Any Source Directory
 
-| File | Purpose |
-|------|---------|
-| `pom.xml` | Maven build configuration — dependencies, plugins, profiles, OSGi bundle instructions |
-| `.mvn/jvm.config` | JVM `--add-opens` flags required for EMF/reflection on Java 21 |
-| `.mvn/extensions.xml` | Maven wagon extensions (WebDAV, file, build-time, profile-activator) |
-| `logback-test.xml` | Logback configuration for test execution logging |
-| `.github/workflows/build.yml` | Main CI pipeline — build, test, deploy, SonarQube analysis |
-| `.github/workflows/release.yml` | Manual release trigger — creates PRs on master and develop |
-| `.github/dependabot.yml` | Dependency auto-updates (ignores guava, slf4j, jruby) |
+These govern the build but live in directories that carry no `AGENTS.md`; their behaviour is
+recorded here as architecture, not as a per-file index.
+
+- **`.mvn/jvm.config`** — `--add-opens` flags required for EMF reflection under the Java 21
+  module system. Missing or edited-away flags surface as `InaccessibleObjectException` during
+  the build, not at runtime.
+- **`.mvn/extensions.xml`** — Maven wagon extensions (WebDAV, file, build-time,
+  profile-activator). Deploy profiles depend on these being resolvable.
+- **`logback-test.xml`** — Logback configuration used during test execution; raising or
+  silencing EMF/Epsilon test output means editing this file, not the tests.
+- **`.github/workflows/build.yml`** — main CI pipeline: build, test, deploy, SonarQube
+  analysis (https://sonar.judo.technology).
+- **`.github/workflows/release.yml`** — manual release trigger; opens PRs on `master` and
+  `develop`.
+- **`.github/dependabot.yml`** — dependency auto-updates, deliberately ignoring guava, slf4j
+  and jruby (pinned for Epsilon/OSGi compatibility).
+
+## Technology Stack
+
+### Core Technologies
+- **Eclipse EMF** (EObject, Resource, ResourceSet, URI) — model representation and persistence
+- **Epsilon Runtime** v2.8.0 — ETL model-to-model transformation engine
+- **judo-tatami-core** v1.1.4 — core transformation trace loading (delegated to)
+- **Google Guava** v30.0-jre — `ImmutableMap` for Epsilon module configuration
+- **Project Lombok** v1.18.34 — `@Slf4j` logging annotation
+- **OSGi** v6.0.0 — bundle packaging for runtime deployment
+
+### Build & Quality
+- **Maven Compiler Plugin** v3.10.1 (Java 21 source/target)
+- **Maven Bundle Plugin** v5.1.8 (OSGi bundle packaging)
+- **JUnit Jupiter** v5.9.1 + **Mockito** v4.8.0 + **Hamcrest** v2.2
+- **JaCoCo** v0.8.12 (code coverage)
+- **SonarQube** v3.9.1.2184 (code quality — https://sonar.judo.technology)
+- **Maven Surefire** v3.5.1 (test execution)
 
 ## Development Environment
 
@@ -173,11 +201,12 @@ This is a **single-module** Maven project (no submodules).
 
 ## Important Notes
 
-1. This is a **facade library** — all methods in `TransformationTraceExtractor` delegate to `TransformationTraceLoader` from judo-tatami-core. Changes to trace logic should be made in judo-tatami-core, not here.
-2. The trace model is a **pseudo EMF metamodel** created at runtime (not from a `.ecore` file). The namespace URI follows the pattern `http:///www.blackbelt.hu/meta/trasformation/trace/{namespace}`.
+1. This is a **facade library** — all methods in `TransformationTraceExtractor` delegate to `TransformationTraceLoader` from judo-tatami-core, except the ETL extraction body. Changes to trace logic should be made in judo-tatami-core, not here.
+2. The trace model is a **pseudo EMF metamodel** created at runtime (not from a `.ecore` file). The namespace URI follows the pattern `http:///www.blackbelt.hu/meta/trasformation/trace/{namespace}` — the misspelling is part of the wire format; do not correct it.
 3. Trace URIs are resolved against `ResourceSet` instances — the source and target models must be loaded with matching URIs for trace resolution to work.
-4. The project is packaged as an **OSGi bundle** via `maven-bundle-plugin` — the `hu.blackbelt.judo.tatami.util.*` package is exported.
+4. The project is packaged as an **OSGi bundle** via `maven-bundle-plugin` — the `hu.blackbelt.judo.tatami.util.*` package is exported by wildcard.
 5. Javadoc is generated from **delombok** output (not directly from annotated sources) to ensure Lombok-generated methods are documented.
+6. `openspec/changes/split-etl-artifacts` proposes splitting this artifact so the Epsilon-free half keeps the `judo-tatami-util` coordinates — check that change before adding new Epsilon-typed signatures here.
 
 ## Related Documentation
 
@@ -185,3 +214,71 @@ This is a **single-module** Maven project (no submodules).
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Contribution guidelines and development commands
 - [.github/CIFLOW.md](.github/CIFLOW.md) — Branching strategy, versioning policy, and CI/CD workflow diagrams
 - [judo-community](https://github.com/BlackBeltTechnology/judo-community) — Parent aggregator project documentation
+- `src/main/java/hu/blackbelt/judo/tatami/util/AGENTS.md` — per-file records for the source directory
+
+<!-- dox-doctrine -->
+## Documentation Update Protocol (WRITE discipline)
+
+Per-directory `AGENTS.md` files form a tree. Each directory `AGENTS.md` is the
+per-file record for the files in that directory. This module-root `AGENTS.md`
+holds doctrine + architecture pointers only — never a per-file index.
+
+**Keep the root lean.** This file loads into every agent turn — every byte costs
+tokens on every turn. A verbose root file buries the rules the model must follow
+(signal dilution) and measurably degrades adherence; a lean file keeps doctrine
+salient. Default assumption: your update does NOT belong in the root — route it
+by the table below.
+
+**Route every doc update by kind:**
+
+| Kind of update | Goes in |
+|---|---|
+| New file in a directory, or its per-file detail / change history | Nearest directory `AGENTS.md`. Add a `` | `<basename>` | <purpose> | `` row, path-alphabetical. |
+| Data flow, protocol, architecture rationale | `docs/architecture.md` or a `docs/<topic>.md` |
+| End-user / developer setup | `README.md` |
+| Cross-cutting rule every agent needs every turn (rare) | this module-root `AGENTS.md` |
+
+**Read before editing (chain walk).** Before editing a file, read the nearest
+`AGENTS.md` chain root→leaf so you know the file's recorded purpose, contracts,
+and change history. Do not edit blind.
+
+**Update after editing (closeout pass).** After changing a file, update its row
+in the nearest directory `AGENTS.md`: find the file's row, update its purpose in
+place; if absent, add it in path-alphabetical order. New directory → scaffold
+its `AGENTS.md`. One row per file. The purpose carries a one-line summary, key
+exported symbols, contracts/invariants, and `See change: <id>` history.
+
+**Row style (caveman).** Short declarative fragments. Drop articles. Subject →
+verb → object, present tense. One fact per row. Prefer concrete tokens (paths,
+symbols, env vars) over prose. Keep identifiers verbatim.
+
+**Size rule — split an over-large directory `AGENTS.md` file-based.** pi
+auto-injects a directory `AGENTS.md` on every turn when cwd sits at/below it, so
+an over-large directory `AGENTS.md` is not supported. Split it file-based: a row
+exceeding the length threshold promotes to a per-file `<File>.AGENTS.md`
+sidecar carrying that file's full detail (including every `See change:`). The
+sidecar is pull-only — its name is not `AGENTS.md`, so pi never auto-injects it
+— yet it stays search-indexed (`agents` doc_type). The directory `AGENTS.md`
+keeps a one-line summary plus a `→ see `<File>.AGENTS.md`` pointer. Rows within
+the threshold stay verbatim (lossless).
+
+## Finding docs (READ discipline)
+
+`kb_*` tools are faster and cheaper than raw search — they return a one-line
+purpose + key exports per file, not raw bytes. **This fires on the ACTION, not
+the intent** — before you `grep`/`rg` for a symbol, `cat`/read a file to learn
+what it does, or chase an import, the kb call goes first. It fires **even
+mid-task when you already know the file**; knowing the file does not exempt you.
+When your reflex is the left column, run the right column instead:
+
+| You're about to… | Do this FIRST instead |
+|---|---|
+| `grep -rn "SymbolName" src/` — find where a fn / type / const lives | `kb_search --doc-type agents "SymbolName"` — tree indexes key exports per file |
+| `grep -rn "feature\|topic" src/` — how does X work / where's X handled | `kb_search "feature topic"` |
+| `cat` / read a file just to learn its purpose before editing | `kb agents <path>` — one-line purpose + exports + change history |
+| chase imports / callers across files | `kb_neighbors <path\|heading>` |
+| read one doc section in full | `kb_get <path> <section>` |
+
+**Fall-through (explicit):** if the kb call returns nothing relevant, `rg` /
+source read is allowed — then add the missing directory `AGENTS.md` row per the
+WRITE discipline. kb does NOT replace grep; it goes first.
