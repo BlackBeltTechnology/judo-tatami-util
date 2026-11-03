@@ -20,9 +20,6 @@ package hu.blackbelt.judo.tatami.util;
  * #L%
  */
 
-import com.google.common.collect.ImmutableMap;
-import hu.blackbelt.epsilon.runtime.execution.contexts.EtlExecutionContext;
-import hu.blackbelt.epsilon.runtime.execution.exceptions.ScriptExecutionException;
 import hu.blackbelt.judo.tatami.core.TransformationTraceLoader;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.emf.common.util.URI;
@@ -30,17 +27,14 @@ import org.eclipse.emf.ecore.*;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.URIHandler;
-import org.eclipse.epsilon.etl.EtlModule;
-import org.eclipse.epsilon.etl.trace.TransformationTrace;
 
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
- * This utility class helps to manage model transformation traces. By default Epsilon trace can be used, but to trace
- * map possible add extra entites by code.
+ * This utility class helps to manage model transformation traces. It is Epsilon-free: extracting a trace from an
+ * Epsilon ETL execution lives in {@code hu.blackbelt.judo.tatami.util.etl.EtlTransformationTraceExtractor}
+ * (artifact {@code judo-tatami-util-etl}). See change: split-etl-artifacts.
  *
  * The trace meta model is a pseudo meta model which are created on the fly with the structure below.
  * It is an model entries which represents the URI's of source and target map. THe model contains trace entries which
@@ -114,46 +108,6 @@ public class TransformationTraceExtractor {
         return TransformationTraceLoader.resolveTransformationTraceAsEObjectMap(traceEntries, resourcesToResolve);
     }
 
-
-    /**
-     * Get list of trace:Trace entries from an Epsilon {@link EtlExecutionContext} which contains information
-     * about a model to model transformation.
-     *
-     * @param nameSpace the logical name of trace. Its a postfix for NSUri too.
-     * @param etlExecutionContext the {@link EtlExecutionContext} which represents a transformation execution.
-     * @return List of trace:Trace EObjects which contain source : targets mapping
-     */
-    public static List<EObject> getTransformationTraceFromEtlExecutionContext(String nameSpace, EtlExecutionContext etlExecutionContext) {
-        return getTransformationTraceFromEtlExecutionContext(nameSpace, getTraceEObjectMapFromEtlExecutionContext(etlExecutionContext));
-    }
-
-    /**
-     * Get flattened EObject trace map from Epsilon {@link EtlExecutionContext}.
-     * @param etlExecutionContext the {@link EtlExecutionContext} which represents a transformation execution.
-     * @return trace {@link EObject} map
-     */
-    @SuppressWarnings("WeakerAccess")
-    public static Map<EObject, List<EObject>> getTraceEObjectMapFromEtlExecutionContext(EtlExecutionContext etlExecutionContext) {
-        try {
-            TransformationTrace transformationTrace = ((EtlModule) etlExecutionContext
-                    .getModule(ImmutableMap.of()))
-                    .getContext()
-                    .getTransformationTrace();
-
-            return transformationTrace.getTransformations().stream()
-                    .filter(tr -> tr.getSource() instanceof EObject)
-                    .collect(Collectors.toMap(
-                            tr -> (EObject) tr.getSource(),
-                            tr -> tr.getTargets().stream()
-                                    .filter(EObject.class :: isInstance)
-                                    .map(EObject.class :: cast)
-                                    .collect(Collectors.toList()),
-                            (ls1, ls2) -> Stream.concat(ls1.stream(), ls2.stream()).collect(Collectors.toList())));
-        } catch (ScriptExecutionException ignore) {
-            // Never happening in this context
-            throw new IllegalStateException("It is a serious bug. In theory it can never happen.");
-        }
-    }
 
     /**
      * Get list of trace:Trace entries for trace {@link EObject} map. This utils converts physical {@link EObject}
