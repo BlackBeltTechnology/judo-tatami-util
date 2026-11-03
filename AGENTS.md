@@ -23,8 +23,9 @@ Keep this managed block so 'openspec update' can refresh the instructions.
 This module makes the *provenance* of a JUDO model-to-model transformation outlive the
 transformation itself. While an Epsilon ETL script runs, the engine knows which source
 element produced which target elements — but that knowledge lives inside a live
-`EtlModule`/`TransformationTrace` context and dies when the run ends. `judo-tatami-util`
-harvests it and freezes it into a self-describing EMF resource: a pseudo trace metamodel
+`EtlModule`/`TransformationTrace` context and dies when the run ends. The ETL-context
+extraction now lives in `judo-tatami-util-etl` (judo-tatami-base reactor); this Epsilon-free
+module freezes the harvested map into a self-describing EMF resource: a pseudo trace metamodel
 built at runtime (there is no `.ecore` on disk), whose `trace:Trace` entries record source
 and target element **URIs as plain strings**. Because the entries are URIs rather than
 object references, a trace survives serialization and can be re-resolved later against any
@@ -32,9 +33,9 @@ object references, a trace survives serialization and can be re-resolved later a
 PSM element is this ASM class from?" long after the ETL run finished.
 
 Callers are the JUDO transformation pipeline and its OSGi consumers: after running an ETL
-step they call `getTraceEObjectMapFromEtlExecutionContext` / 
-`getTransformationTraceFromEtlExecutionContext` to pull the trace out of an
-`EtlExecutionContext`, `createTraceModelResource*` to persist it under a namespace URI, and
+step they call `EtlTransformationTraceExtractor.getTraceEObjectMapFromEtlExecutionContext` /
+`getTransformationTraceFromEtlExecutionContext` (artifact `judo-tatami-util-etl`) to pull the
+trace out of an `EtlExecutionContext`, then `createTraceModelResource*` here to persist it under a namespace URI, and
 `resolveTransformationTraceAsEObjectMap` to turn a loaded trace resource back into an
 `EObject → List<EObject>` map. The whole module is one `@Slf4j` static facade class,
 `TransformationTraceExtractor`; the trace-loading logic it fronts belongs to
@@ -63,9 +64,8 @@ What the single POM contributes instead of submodules:
   new class added to that package becomes public OSGi API the moment it compiles — there is
   no hand-written manifest to gate it.
 - Pins the dependency set the facade signatures are made of: `judo-tatami-core`
-  (`TransformationTraceLoader`, the delegated trace implementation), `epsilon-runtime-execution`
-  (`EtlExecutionContext`, `ScriptExecutionException`), EMF (`org.eclipse.emf.ecore`,
-  `.common`, `.ecore.xmi`) and Guava (`ImmutableMap` for Epsilon module configuration).
+  (`TransformationTraceLoader`, the delegated trace implementation), EMF (`org.eclipse.emf.ecore`,
+  `.common`, `.ecore.xmi`) and Guava. No Epsilon dependency (removed by `split-etl-artifacts`).
 - Runs `lombok-maven-plugin` delombok before `maven-javadoc-plugin`, so published javadoc
   documents Lombok-generated members (`@Slf4j`'s `log`) rather than the annotated original.
   Removing `lombok-maven-plugin` breaks the javadoc build, not just the annotations.
@@ -165,9 +165,8 @@ recorded here as architecture, not as a per-file index.
 
 ### Core Technologies
 - **Eclipse EMF** (EObject, Resource, ResourceSet, URI) — model representation and persistence
-- **Epsilon Runtime** v2.8.0 — ETL model-to-model transformation engine
 - **judo-tatami-core** v1.1.4 — core transformation trace loading (delegated to)
-- **Google Guava** v30.0-jre — `ImmutableMap` for Epsilon module configuration
+- **Google Guava** v30.0-jre — collections
 - **Project Lombok** v1.18.34 — `@Slf4j` logging annotation
 - **OSGi** v6.0.0 — bundle packaging for runtime deployment
 
@@ -201,12 +200,12 @@ recorded here as architecture, not as a per-file index.
 
 ## Important Notes
 
-1. This is a **facade library** — all methods in `TransformationTraceExtractor` delegate to `TransformationTraceLoader` from judo-tatami-core, except the ETL extraction body. Changes to trace logic should be made in judo-tatami-core, not here.
+1. This is a **facade library** — all methods in `TransformationTraceExtractor` delegate to `TransformationTraceLoader` from judo-tatami-core. The two ETL-context methods moved to `judo-tatami-util-etl`. Changes to trace logic should be made in judo-tatami-core, not here.
 2. The trace model is a **pseudo EMF metamodel** created at runtime (not from a `.ecore` file). The namespace URI follows the pattern `http:///www.blackbelt.hu/meta/trasformation/trace/{namespace}` — the misspelling is part of the wire format; do not correct it.
 3. Trace URIs are resolved against `ResourceSet` instances — the source and target models must be loaded with matching URIs for trace resolution to work.
 4. The project is packaged as an **OSGi bundle** via `maven-bundle-plugin` — the `hu.blackbelt.judo.tatami.util.*` package is exported by wildcard.
 5. Javadoc is generated from **delombok** output (not directly from annotated sources) to ensure Lombok-generated methods are documented.
-6. `openspec/changes/split-etl-artifacts` proposes splitting this artifact so the Epsilon-free half keeps the `judo-tatami-util` coordinates — check that change before adding new Epsilon-typed signatures here.
+6. `openspec/changes/split-etl-artifacts` made this artifact Epsilon-free (the ETL half is `judo-tatami-util-etl`) — never add Epsilon-typed signatures here.
 
 ## Related Documentation
 
