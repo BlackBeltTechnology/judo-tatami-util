@@ -167,14 +167,14 @@ recorded here as architecture, not as a per-file index.
 - **Eclipse EMF** (EObject, Resource, ResourceSet, URI) — model representation and persistence
 - **judo-tatami-core** v1.1.4 — core transformation trace loading (delegated to)
 - **Google Guava** v30.0-jre — collections
-- **Project Lombok** v1.18.34 — `@Slf4j` logging annotation
+- **Project Lombok** v1.18.48 — `@Slf4j` logging annotation
 - **OSGi** v6.0.0 — bundle packaging for runtime deployment
 
 ### Build & Quality
 - **Maven Compiler Plugin** v3.10.1 (Java 21 source/target)
 - **Maven Bundle Plugin** v5.1.8 (OSGi bundle packaging)
-- **JUnit Jupiter** v5.9.1 + **Mockito** v4.8.0 + **Hamcrest** v2.2
-- **JaCoCo** v0.8.12 (code coverage)
+- **JUnit Jupiter** v5.9.1 + **Mockito** v5.25.0 + **Hamcrest** v2.2
+- **JaCoCo** v0.8.16 (code coverage)
 - **SonarQube** v3.9.1.2184 (code quality — https://sonar.judo.technology)
 - **Maven Surefire** v3.5.1 (test execution)
 
