@@ -170,7 +170,7 @@
         <dependency>
             <groupId>com.jcabi</groupId>
             <artifactId>jcabi-log</artifactId>
-            <version>0.22.0</version>
+            <version>0.24.3</version>
             <scope>test</scope>
         </dependency>
 
