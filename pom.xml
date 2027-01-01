@@ -50,7 +50,7 @@
 
         <!--suppress UnresolvedMavenProperty -->
         <logback-test-config>${maven.multiModuleProjectDirectory}/logback-test.xml</logback-test-config>
-        <logback-version>1.5.12</logback-version>
+        <logback-version>1.5.20</logback-version>
 
         <surefire-version>3.5.1</surefire-version>
 
